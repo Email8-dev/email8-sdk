@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Queue wire types - the message record and recipient rows shared
-//! between the Mta queue manager and admin/RFW views (queue design §3).
+//! between the Mta queue manager and admin/SDUI views (queue design §3).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
