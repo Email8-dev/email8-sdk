@@ -25,6 +25,14 @@ pub struct Receiver {
     /// former flow surfaced `* BAD Invalid command` on every APPEND and the
     /// op never ran).
     pending_line: Option<String>,
+    /// Set once the literal bytes have been consumed and the command is
+    /// only waiting for its terminating newline. The terminator routinely
+    /// arrives in a LATER read than the literal (a client that writes the
+    /// body and the CRLF in one call still gets two segments on loopback),
+    /// and completing the command without draining it left a stray empty
+    /// line that parsed as `* BAD Invalid command` - which silently broke
+    /// every APPEND (EDGE-06).
+    awaiting_terminator: bool,
 }
 
 /// A completed element from the byte stream.
@@ -55,6 +63,7 @@ impl Receiver {
             buffer: Vec::with_capacity(1024),
             pending_literal: None,
             pending_line: None,
+            awaiting_terminator: false,
         }
     }
 
@@ -63,6 +72,26 @@ impl Receiver {
         self.buffer.extend_from_slice(bytes);
         let mut out = Vec::new();
         loop {
+            // The literal is complete; only its terminating newline is
+            // outstanding. Wait for it rather than completing early.
+            if self.awaiting_terminator {
+                if self.buffer.is_empty() {
+                    break;
+                }
+                if self.buffer.starts_with(b"\r\n") {
+                    self.buffer.drain(..2);
+                } else if self.buffer.first() == Some(&b'\n') {
+                    self.buffer.drain(..1);
+                }
+                self.awaiting_terminator = false;
+                if let Some(line) = self.pending_line.take() {
+                    match command::parse(&line) {
+                        Some(cmd) => out.push(Element::Command(cmd)),
+                        None => out.push(Element::Invalid(line)),
+                    }
+                }
+                continue;
+            }
             if let Some((size, sync)) = self.pending_literal {
                 if self.buffer.len() < size {
                     break; // wait for the literal body
@@ -71,18 +100,18 @@ impl Receiver {
                 let _ = sync;
                 self.pending_literal = None;
                 out.push(Element::Literal { data: literal });
-                // The command that carried `{n}` completes HERE: drain the
-                // literal's terminating CRLF (the grammar: the newline
-                // after the literal bytes ends the command - it is not a
-                // new command line), reconstruct from the stashed
-                // pre-literal line, and emit the Command (E2E-APPEND-1).
-                let mut rest: Vec<u8> = Vec::new();
-                if self.buffer.first() == Some(&b'\n') {
-                    rest = self.buffer.drain(..1).collect();
-                } else if self.buffer.starts_with(b"\r\n") {
-                    rest = self.buffer.drain(..2).collect();
+                // The command that carried `{n}` completes only once the
+                // literal's terminating newline has been consumed (the
+                // grammar: that newline ends the command - it is not a new
+                // command line). If it has not arrived yet, defer.
+                if self.buffer.starts_with(b"\r\n") {
+                    self.buffer.drain(..2);
+                } else if self.buffer.first() == Some(&b'\n') {
+                    self.buffer.drain(..1);
+                } else if self.buffer.is_empty() {
+                    self.awaiting_terminator = true;
+                    continue;
                 }
-                let _ = rest;
                 if let Some(line) = self.pending_line.take() {
                     match command::parse(&line) {
                         Some(cmd) => out.push(Element::Command(cmd)),
