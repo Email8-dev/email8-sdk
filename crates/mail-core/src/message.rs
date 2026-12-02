@@ -241,32 +241,74 @@ fn extract_preview_text(body: &[u8], max_chars: usize, is_html: bool) -> String 
     out.trim().to_string()
 }
 
-/// Extremely conservative HTML → text (tags + entities + script/style skip).
+/// Conservative HTML -> text: drop tags, drop `script`/`style` bodies,
+/// decode the common entities.
+///
+/// The skip region is delimited by the SCRIPT/STYLE element itself: once
+/// `<script>` is seen, nothing is emitted until the matching `</script>`.
+/// A one-way "skip from here on" flag (the previous implementation
+/// incremented a depth it never decremented) silently swallowed the WHOLE
+/// remainder of the document after the first `<script>`, so a message
+/// whose first element was a script produced an EMPTY preview - and an
+/// empty preview is also an empty search corpus (SEC-04).
 fn strip_html(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
     let mut out = String::with_capacity(html.len() / 2);
-    let mut in_tag = false;
-    let mut skip_depth = 0usize;
-    let upper_iter = html.char_indices().peekable();
-    for (idx, ch) in upper_iter {
-        match ch {
-            '<' => {
-                in_tag = true;
-                let rest = &html[idx..];
-                let rlower = rest.to_ascii_lowercase();
-                if rlower.starts_with("<script") || rlower.starts_with("<style") {
-                    skip_depth += 1;
+    // Byte ranges [start, end) of text we must not emit.
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'<' => {
+                // Find the element name that follows.
+                let name_start = index + 1;
+                let mut name_end = name_start;
+                while name_end < bytes.len()
+                    && (bytes[name_end].is_ascii_alphanumeric() || bytes[name_end] == b'/')
+                {
+                    name_end += 1;
                 }
+                let tag = &lower[name_start..name_end];
+                let closing = tag.starts_with('/');
+                let name = tag.trim_start_matches('/');
+
+                if !closing && (name == "script" || name == "style") {
+                    // Skip the element's CONTENT, then its closing tag.
+                    let open_end = lower[index..]
+                        .find('>')
+                        .map(|p| index + p + 1)
+                        .unwrap_or(bytes.len());
+                    let close = format!("</{name}");
+                    match lower[open_end..].find(&close) {
+                        Some(rel) => {
+                            let close_at = open_end + rel;
+                            index = lower[close_at..]
+                                .find('>')
+                                .map(|p| close_at + p + 1)
+                                .unwrap_or(bytes.len());
+                        }
+                        // Unterminated: drop the rest.
+                        None => index = bytes.len(),
+                    }
+                    continue;
+                }
+                // Any other tag: its markup is dropped, the text after it
+                // is kept (that is the whole point of a preview).
+                index += 1;
+                continue;
             }
-            '>' => in_tag = false,
-            _ if !in_tag && skip_depth == 0 && skip_depth == 0 => {
-                out.push(ch);
+            b'>' => {
+                index += 1;
+                continue;
             }
             _ => {}
         }
+        // Copy this byte's character (the input may be multi-byte UTF-8;
+        // copy from the ORIGINAL string, not the lowercased one).
+        let ch = html[index..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        index += ch.len_utf8();
     }
-    // Drop script/style contents (the closing tag decrements skip_depth).
-    // The simplistic two-pass approach above may leave content when tags
-    // nest; acceptable for a preview.
     decode_entities(&out)
 }
 
@@ -278,6 +320,23 @@ fn decode_entities(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
 }
+
+
+    #[test]
+    fn html_preview_keeps_text_after_a_script_element() {
+        let html = b"<script>alert('x')</script><style>body{}</style><p>Visible text only</p>";
+        let out = strip_html(&String::from_utf8_lossy(html));
+        assert!(!out.contains("alert"), "script body survived: {out:?}");
+        assert!(!out.contains("body{}"), "style body survived: {out:?}");
+        assert!(out.contains("Visible text only"), "visible text lost: {out:?}");
+    }
+
+    #[test]
+    fn html_preview_drops_an_unterminated_script() {
+        let out = strip_html("<p>Keep</p><script>evil()");
+        assert!(out.contains("Keep"));
+        assert!(!out.contains("evil"));
+    }
 
 #[cfg(test)]
 mod tests {

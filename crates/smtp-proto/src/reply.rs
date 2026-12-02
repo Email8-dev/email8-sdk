@@ -177,8 +177,14 @@ pub fn queue_full() -> Reply {
     Reply::enhanced(452, 4, 3, 1, "Mail system full")
 }
 
+/// The declared transfer size exceeds what this server accepts.
+///
+/// RFC 5321 §4.5.3.1.9 makes this a permanent SIZE refusal (`552`, 5.3.4):
+/// the same message will be exactly as large next time, so a client must not
+/// retry it. `452 4.7.28` is the TRANSIENT (out-of-storage-now) answer and
+/// belongs to a mail-system-full condition, not to an oversized transfer.
 pub fn transfer_quota() -> Reply {
-    Reply::enhanced(452, 4, 7, 28, "Transfer quota exceeded")
+    Reply::enhanced(552, 5, 3, 4, "Message size exceeds the fixed maximum")
 }
 
 pub fn parse_failed() -> Reply {

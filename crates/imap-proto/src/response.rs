@@ -204,3 +204,65 @@ mod tests {
         assert_eq!(search_line(&[1, 4]), "* SEARCH 1 4\r\n");
     }
 }
+
+// ── System flag <-> JMAP keyword mapping ─────────────────────────────────
+
+/// Map one IMAP system flag (`\Seen`, `\Flagged`, `\Deleted`, `\Answered`,
+/// `\Draft`, `\Recent`) to the JMAP keyword the store persists.
+///
+/// RFC 9051 §2.3.2 flags and RFC 8621 §4.1.1 keywords are the same state
+/// under two names: JMAP writes `$seen`, IMAP writes `\Seen`. A client
+/// that STOREs a flag expects every other client to see it, so the wire
+/// form has to be translated exactly once - at the boundary.
+///
+/// A non-system flag (a user keyword such as `$label1`) is already a JMAP
+/// keyword and passes through unchanged.
+pub fn imap_flag_to_keyword(flag: &str) -> String {
+    match flag.trim().to_ascii_lowercase().as_str() {
+        "\\seen" => "$seen".to_string(),
+        "\\flagged" => "$flagged".to_string(),
+        "\\answered" => "$answered".to_string(),
+        "\\draft" => "$draft".to_string(),
+        "\\deleted" => "$deleted".to_string(),
+        // `\Recent` is session state, not persisted mail state - it maps
+        // to no keyword at all (callers drop the empty result).
+        "\\recent" => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/// Inverse of [`imap_flag_to_keyword`]: a stored JMAP keyword rendered as
+/// the IMAP system flag when one exists.
+pub fn keyword_to_imap_flag(keyword: &str) -> String {
+    match keyword.trim().to_ascii_lowercase().as_str() {
+        "$seen" => "\\Seen".to_string(),
+        "$flagged" => "\\Flagged".to_string(),
+        "$answered" => "\\Answered".to_string(),
+        "$draft" => "\\Draft".to_string(),
+        "$deleted" => "\\Deleted".to_string(),
+        other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod flag_map_tests {
+    use super::*;
+
+    #[test]
+    fn system_flags_map_to_the_jmap_keywords() {
+        assert_eq!(imap_flag_to_keyword("\\Seen"), "$seen");
+        assert_eq!(imap_flag_to_keyword("\\Draft"), "$draft");
+        assert_eq!(imap_flag_to_keyword("\\Deleted"), "$deleted");
+        // `\Recent` is session state and has no keyword.
+        assert_eq!(imap_flag_to_keyword("\\Recent"), "");
+        // A user keyword is already a keyword.
+        assert_eq!(imap_flag_to_keyword("$label1"), "$label1");
+    }
+
+    #[test]
+    fn keywords_render_back_as_the_system_flags() {
+        assert_eq!(keyword_to_imap_flag("$seen"), "\\Seen");
+        assert_eq!(keyword_to_imap_flag("$flagged"), "\\Flagged");
+        assert_eq!(keyword_to_imap_flag("$label1"), "$label1");
+    }
+}
