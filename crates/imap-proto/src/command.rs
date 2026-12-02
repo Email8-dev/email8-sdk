@@ -650,19 +650,71 @@ fn parse_search(args: &str) -> Option<Op> {
     })
 }
 
+/// Split SEARCH arguments into tokens, honouring the quoted-string form.
+///
+/// RFC 9051 §4.3: a `string` may be an `astring`/`quoted` - and a quoted
+/// string may CONTAIN SPACES. Splitting on whitespace truncated
+/// `SUBJECT "[e2e-…] copy move 492843"` to `"[e2e-…]`, which then matched
+/// every message of the run: SEARCH returned the wrong message and any
+/// test asserting on the fetched headers read someone else's mail
+/// (SEC-02). Backslash escapes inside a quoted string are unescaped.
+fn tokenize_search(args: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = args.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if c == '(' || c == ')' {
+            // Grouping parentheses are structural, not values.
+            chars.next();
+            continue;
+        }
+        if c == '"' {
+            chars.next();
+            let mut buf = String::new();
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '\\' => {
+                        if let Some(esc) = chars.next() {
+                            buf.push(esc);
+                        }
+                    }
+                    '"' => break,
+                    other => buf.push(other),
+                }
+            }
+            out.push(buf);
+            continue;
+        }
+        let mut buf = String::new();
+        while let Some(&ch) = chars.peek() {
+            if ch.is_whitespace() || ch == '(' || ch == ')' || ch == '"' {
+                break;
+            }
+            buf.push(ch);
+            chars.next();
+        }
+        out.push(buf);
+    }
+    out
+}
+
 /// Parse the shared SEARCH criteria grammar (also the SORT/THREAD
 /// filtering part).
 fn parse_criteria(args: &str) -> Option<SearchCriteria> {
     let mut crit = SearchCriteria::default();
-    let mut toks = args.split_whitespace().peekable();
-    while let Some(tok) = toks.next() {
+    let toks = tokenize_search(args);
+    let mut it = toks.iter();
+    while let Some(tok) = it.next() {
         match tok.to_ascii_uppercase().as_str() {
             "ALL" => crit.all = true,
-            "FROM" => crit.from = Some(toks.next()?.trim_matches('"').to_string()),
-            "TO" => crit.to = Some(toks.next()?.trim_matches('"').to_string()),
-            "SUBJECT" => crit.subject = Some(toks.next()?.trim_matches('"').to_string()),
-            "BODY" => crit.body = Some(toks.next()?.trim_matches('"').to_string()),
-            "TEXT" => crit.text = Some(toks.next()?.trim_matches('"').to_string()),
+            "FROM" => crit.from = Some(it.next()?.clone()),
+            "TO" => crit.to = Some(it.next()?.clone()),
+            "SUBJECT" => crit.subject = Some(it.next()?.clone()),
+            "BODY" => crit.body = Some(it.next()?.clone()),
+            "TEXT" => crit.text = Some(it.next()?.clone()),
             "SEEN" => crit.seen = Some(true),
             "UNSEEN" => crit.seen = Some(false),
             "ANSWERED" => crit.answered = Some(true),
@@ -673,10 +725,10 @@ fn parse_criteria(args: &str) -> Option<SearchCriteria> {
             "UNDELETED" => crit.deleted = Some(false),
             "DRAFT" => crit.draft = Some(true),
             "UNDRAFT" => crit.draft = Some(false),
-            "LARGER" => crit.larger = Some(toks.next()?.parse().ok()?),
-            "SMALLER" => crit.smaller = Some(toks.next()?.parse().ok()?),
+            "LARGER" => crit.larger = Some(it.next()?.parse().ok()?),
+            "SMALLER" => crit.smaller = Some(it.next()?.parse().ok()?),
             "UID" => {
-                let set = parse_sequence(toks.next()?)?;
+                let set = parse_sequence(it.next()?)?;
                 crit.uids = set.0.iter().map(|r| r.start).collect();
             }
             _ => {
@@ -857,6 +909,19 @@ mod tests {
             Op::Search { criteria } => {
                 assert_eq!(criteria.from.as_deref(), Some("hamid"));
                 assert_eq!(criteria.seen, Some(false));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn search_keeps_spaces_inside_a_quoted_string() {
+        // A quoted astring is ONE value even when it contains spaces -
+        // splitting on whitespace silently truncated the needle.
+        let c = parse("a8 SEARCH SUBJECT \"[e2e-abc] copy move 42\"").unwrap();
+        match c.op {
+            Op::Search { criteria } => {
+                assert_eq!(criteria.subject.as_deref(), Some("[e2e-abc] copy move 42"));
             }
             other => panic!("{other:?}"),
         }
