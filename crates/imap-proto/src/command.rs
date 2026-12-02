@@ -90,6 +90,8 @@ pub enum Op {
     },
     Search {
         criteria: SearchCriteria,
+        /// RFC 9051 §6.4.4: `UID SEARCH` returns UIDs, not sequence numbers.
+        uid: bool,
     },
     Fetch {
         sequence: SequenceSet,
@@ -409,6 +411,12 @@ fn parse_op(rest: &str) -> Option<Op> {
                 }
                 "SORT" => parse_sort(sub_args, true),
                 "THREAD" => parse_thread(sub_args, true),
+                // UID SEARCH answers in UIDs (RFC 9051 §6.4.4). The former
+                // dispatch fell through to `_ => None`, which the session
+                // surfaced as `* BAD Invalid command` - a client that
+                // addresses messages by UID (most MUAs) could not run a
+                // search at all.
+                "SEARCH" => parse_uid_search(sub_args),
                 _ => None,
             }
         }
@@ -647,6 +655,15 @@ fn parse_thread(args: &str, uid: bool) -> Option<Op> {
 fn parse_search(args: &str) -> Option<Op> {
     Some(Op::Search {
         criteria: parse_criteria(args)?,
+        uid: false,
+    })
+}
+
+/// `UID SEARCH ...` - the same grammar, UID-valued results (RFC 9051 §6.4.4).
+fn parse_uid_search(args: &str) -> Option<Op> {
+    Some(Op::Search {
+        criteria: parse_criteria(args)?,
+        uid: true,
     })
 }
 
@@ -906,10 +923,20 @@ mod tests {
     fn parses_search() {
         let c = parse("a7 SEARCH FROM \"hamid\" UNSEEN").unwrap();
         match c.op {
-            Op::Search { criteria } => {
+            Op::Search { criteria, uid } => {
                 assert_eq!(criteria.from.as_deref(), Some("hamid"));
                 assert_eq!(criteria.seen, Some(false));
+                assert!(!uid);
             }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn uid_search_parses_and_flags_uid_mode() {
+        let c = parse("a9 UID SEARCH ALL").unwrap();
+        match c.op {
+            Op::Search { criteria: _, uid } => assert!(uid),
             other => panic!("{other:?}"),
         }
     }
@@ -920,7 +947,7 @@ mod tests {
         // splitting on whitespace silently truncated the needle.
         let c = parse("a8 SEARCH SUBJECT \"[e2e-abc] copy move 42\"").unwrap();
         match c.op {
-            Op::Search { criteria } => {
+            Op::Search { criteria, .. } => {
                 assert_eq!(criteria.subject.as_deref(), Some("[e2e-abc] copy move 42"));
             }
             other => panic!("{other:?}"),

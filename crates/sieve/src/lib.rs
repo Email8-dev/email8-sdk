@@ -131,4 +131,11 @@ keep;"#,
     fn unknown_require_fails() {
         assert!(compile("require \"frobnicate\";").is_err());
     }
+
+    #[test]
+    fn repro_bogus_op_no_require() {
+        // Exactly what PROTO-11 PUTSCRIPTs (no `require` line).
+        let src = "if header :bogus-op \"x\" \"y\" {\r\n}\r\n";
+        assert!(compile(src).is_err(), "accepted: {src:?}");
+    }
 }
