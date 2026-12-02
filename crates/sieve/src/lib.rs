@@ -73,6 +73,19 @@ keep;"#,
     }
 
     #[test]
+    fn unknown_option_is_a_compile_error() {
+        // A typo in a match option must be refused, not silently treated as
+        // the default matcher.
+        assert!(compile(r#"if header :bogus-op "x" "y" { keep; }"#).is_err());
+        assert!(compile(r#"if address :bogus-op "from" ["a"] { keep; }"#).is_err());
+    }
+
+    #[test]
+    fn unknown_test_is_a_compile_error() {
+        assert!(compile(r#"if nosuchtest "x" { keep; }"#).is_err());
+    }
+
+    #[test]
     fn reject_spam_keyword() {
         let script = compile(
             r#"if body :contains "widgets" {

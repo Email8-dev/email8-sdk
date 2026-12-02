@@ -594,7 +594,17 @@ impl Parser {
                                 comparator = Comparator::AsciiNumeric;
                             }
                         }
-                        _ => {}
+                        // An unknown tag here used to be SKIPPED, so
+                        // `if header :bogus-op "x" "y"` compiled cleanly and
+                        // behaved as `:is` - a typo silently changed the
+                        // user's rule instead of being refused at
+                        // CHECKSCRIPT/PUTSCRIPT time (PROTO-11).
+                        other => {
+                            return Err(Error0::UnexpectedToken {
+                                line: 0,
+                                token: format!(":{other} (header option)"),
+                            })
+                        }
                     }
                     self.advance();
                 }
@@ -617,7 +627,12 @@ impl Parser {
                         "is" => matcher = Matcher::Is,
                         "contains" => matcher = Matcher::Contains,
                         "matches" => matcher = Matcher::Matches,
-                        _ => {}
+                        other => {
+                            return Err(Error0::UnexpectedToken {
+                                line: 0,
+                                token: format!(":{other} (test option)"),
+                            })
+                        }
                     }
                     self.advance();
                 }
@@ -637,7 +652,12 @@ impl Parser {
                         "contains" => matcher = Matcher::Contains,
                         "is" => matcher = Matcher::Is,
                         "matches" => matcher = Matcher::Matches,
-                        _ => {}
+                        other => {
+                            return Err(Error0::UnexpectedToken {
+                                line: 0,
+                                token: format!(":{other} (test option)"),
+                            })
+                        }
                     }
                     self.advance();
                 }
@@ -654,7 +674,12 @@ impl Parser {
                         "is" => matcher = Matcher::Is,
                         "contains" => matcher = Matcher::Contains,
                         "matches" => matcher = Matcher::Matches,
-                        _ => {}
+                        other => {
+                            return Err(Error0::UnexpectedToken {
+                                line: 0,
+                                token: format!(":{other} (test option)"),
+                            })
+                        }
                     }
                     self.advance();
                 }
@@ -667,7 +692,7 @@ impl Parser {
             }
             other => Err(Error0::UnexpectedToken {
                 line: 0,
-                token: other.to_string(),
+                token: format!("unknown test '{other}'"),
             }),
         }
     }
