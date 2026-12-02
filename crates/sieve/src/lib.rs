@@ -27,6 +27,7 @@ pub const SIEVE_EXTENSIONS: &[&str] = &[
     "stop",
     "discard",
     "vacation",
+    "copy",
     "envelope",
     "comparator-i;ascii-casemap",
     "comparator-i;ascii-numeric",

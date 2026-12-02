@@ -53,6 +53,10 @@ pub enum Statement {
     Keep,
     Discard,
     Stop,
+    /// RFC 3894 §2 - `copy` on its own line. The NEXT `fileinto` or
+    /// `redirect` keeps the implicit keep alive; the modifier applies to
+    /// one command only.
+    Copy,
     If {
         test: Test,
         then: Vec<Statement>,
@@ -426,15 +430,36 @@ impl Parser {
                     }
                     "fileinto" => {
                         self.advance();
+                        // RFC 3894: `fileinto :copy "box"` keeps the copy
+                        // in the implicit keep.
+                        if let Some((_, Tok::Tag(t))) = self.peek() {
+                            if t == "copy" {
+                                self.advance();
+                                out.push(Statement::Copy);
+                            }
+                        }
                         let folder = self.expect_quoted("mailbox name")?;
                         self.expect_semicolon()?;
                         out.push(Statement::FileInto(folder));
                     }
                     "redirect" => {
                         self.advance();
+                        // RFC 3894: `redirect :copy "a@b"` keeps the copy.
+                        if let Some((_, Tok::Tag(t))) = self.peek() {
+                            if t == "copy" {
+                                self.advance();
+                                out.push(Statement::Copy);
+                            }
+                        }
                         let addr = self.expect_quoted("address")?;
                         self.expect_semicolon()?;
                         out.push(Statement::Redirect(addr));
+                    }
+                    "copy" => {
+                        // RFC 3894 §2 also allows the bare modifier line.
+                        self.advance();
+                        self.expect_semicolon()?;
+                        out.push(Statement::Copy);
                     }
                     "reject" => {
                         self.advance();

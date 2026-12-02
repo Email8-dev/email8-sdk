@@ -99,6 +99,11 @@ impl<'a> Run<'a> {
                 }
                 Statement::Keep => self.actions.push(Action::Keep),
                 Statement::Discard => self.actions.push(Action::Discard),
+                // RFC 3894 §2: `:copy` (whether written inline on the
+                // fileinto/redirect or as the bare modifier line) turns
+                // the implicit keep back on for the message the command
+                // copies. Emitting `Keep` is exactly that.
+                Statement::Copy => self.actions.push(Action::Keep),
                 Statement::Stop => {
                     self.actions.push(Action::Stop);
                     self.stopped = true;
