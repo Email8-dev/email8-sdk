@@ -134,11 +134,17 @@ impl Receiver {
                         } else {
                             self.pending_literal = Some((size, false));
                         }
-                        // Stash the pre-literal line (with the `{n}` marker
-                        // stripped): the command completes once the literal
-                        // and its terminating CRLF arrive.
-                        let start = line_str.rfind('{').unwrap_or(line_str.len());
-                        self.pending_line = Some(line_str[..start].to_string());
+                        // Stash the pre-literal line WITH its `{n}` marker:
+                        // the command completes once the literal and its
+                        // terminating CRLF arrive, and the reconstructed
+                        // line must still parse as the command it was.
+                        // Stripping the marker turned every APPEND into an
+                        // unparseable line (`APPEND` needs its literal
+                        // size), which surfaced as `* BAD Invalid command`
+                        // (EDGE-06). The literal BYTES are delivered
+                        // separately as `Element::Literal` - sessions read
+                        // them from there, not from the line.
+                        self.pending_line = Some(line_str.clone());
                         continue;
                     }
                     match command::parse(&line_str) {
@@ -189,9 +195,13 @@ mod tests {
         assert!(matches!(els[0], Element::LiteralContinuation { size: 12 }));
         let els = r.parse(b"hello  world\r\n");
         // The pending literal consumes exactly the 12 declared bytes and
-        // surfaces them as a Literal element; the trailing CRLF is then
-        // parsed as an empty (invalid) command line.
+        // surfaces them as a Literal element; the command it belonged to
+        // then completes (the trailing CRLF ends it - it is NOT a new
+        // command line).
         assert!(matches!(els[0], Element::Literal { ref data } if data == b"hello  world"));
-        assert!(els.len() == 1 || matches!(els[1], Element::Invalid(_)));
+        assert!(
+            matches!(els.get(1), Some(Element::Command(_))),
+            "the APPEND must complete, got {els:?}"
+        );
     }
 }
