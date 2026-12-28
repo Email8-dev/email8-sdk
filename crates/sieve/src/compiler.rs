@@ -598,7 +598,7 @@ impl Parser {
                         // `if header :bogus-op "x" "y"` compiled cleanly and
                         // behaved as `:is` - a typo silently changed the
                         // user's rule instead of being refused at
-                        // CHECKSCRIPT/PUTSCRIPT time (PROTO-11).
+                        // CHECKSCRIPT/PUTSCRIPT time.
                         other => {
                             return Err(Error0::UnexpectedToken {
                                 line: 0,

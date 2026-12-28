@@ -18,7 +18,7 @@ pub struct Receiver {
     buffer: Vec<u8>,
     /// Pending literal: (size, synchronizing) - bytes to consume verbatim.
     pending_literal: Option<(usize, bool)>,
-    /// The command line that carried the pending `{n}` marker (E2E-APPEND-1:
+    /// The command line that carried the pending `{n}` marker (
     /// the IMAP grammar ends a command AT its trailing literal - after the
     /// literal's terminating CRLF the command must be RECONSTRUCTED from
     /// the stashed pre-literal line, not parsed as a fresh empty line - the
@@ -31,7 +31,7 @@ pub struct Receiver {
     /// body and the CRLF in one call still gets two segments on loopback),
     /// and completing the command without draining it left a stray empty
     /// line that parsed as `* BAD Invalid command` - which silently broke
-    /// every APPEND (EDGE-06).
+    /// every APPEND.
     awaiting_terminator: bool,
 }
 
@@ -140,8 +140,8 @@ impl Receiver {
                         // line must still parse as the command it was.
                         // Stripping the marker turned every APPEND into an
                         // unparseable line (`APPEND` needs its literal
-                        // size), which surfaced as `* BAD Invalid command`
-                        // (EDGE-06). The literal BYTES are delivered
+                        // size), which surfaced as `* BAD Invalid command`.
+                        // The literal BYTES are delivered
                         // separately as `Element::Literal` - sessions read
                         // them from there, not from the line.
                         self.pending_line = Some(line_str.clone());

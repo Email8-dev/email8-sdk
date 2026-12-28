@@ -250,7 +250,7 @@ fn extract_preview_text(body: &[u8], max_chars: usize, is_html: bool) -> String 
 /// incremented a depth it never decremented) silently swallowed the WHOLE
 /// remainder of the document after the first `<script>`, so a message
 /// whose first element was a script produced an EMPTY preview - and an
-/// empty preview is also an empty search corpus (SEC-04).
+/// empty preview is also an empty search corpus.
 fn strip_html(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     let bytes = lower.as_bytes();

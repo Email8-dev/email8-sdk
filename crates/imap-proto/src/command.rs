@@ -674,7 +674,7 @@ fn parse_uid_search(args: &str) -> Option<Op> {
 /// `SUBJECT "[e2e-…] copy move 492843"` to `"[e2e-…]`, which then matched
 /// every message of the run: SEARCH returned the wrong message and any
 /// test asserting on the fetched headers read someone else's mail
-/// (SEC-02). Backslash escapes inside a quoted string are unescaped.
+///. Backslash escapes inside a quoted string are unescaped.
 fn tokenize_search(args: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut chars = args.chars().peekable();
